@@ -8,6 +8,7 @@ import {
   collection, doc, setDoc, deleteDoc, onSnapshot, serverTimestamp
 } from 'firebase/firestore';
 import { initAccount, registry, signOutAndWipe } from './account.js';
+import { analyse, median, MIN_RATINGS } from './cycles.js';
 
 // ================= Utilities =================
 const $ = id => document.getElementById(id);
@@ -145,7 +146,7 @@ function start() {
   renderAccount();
   initAccount({ app: 'mood', getUser: () => user, getFirebase: () => store.firebase(), demoKeys: ['mood-demo'], stopListening: () => store.stop() });
   store.listenConsent(u.uid, onConsent);
-  store.listen(u.uid, m => { entries = m; renderToday(); renderStats(); });
+  store.listen(u.uid, m => { entries = m; renderToday(); renderStats(); renderCycles(); });
   loadReminder();
   });
 }
@@ -162,6 +163,7 @@ function showTab(t) {
   document.querySelectorAll('.tab').forEach(s => s.classList.toggle('hide', s.id !== 'tab-' + t));
   scrollTo(0, 0);
   if (t === 'stats') renderStats();
+  if (t === 'cycles') renderCycles();
 }
 
 // ================= Today =================
@@ -277,7 +279,7 @@ function slotsFor(p, off) {
     const vals = [];
     entries.forEach((e, k) => { if (k.startsWith(`${y}-${pad(m + 1)}-`)) vals.push(e.score); });
     const d = new Date(y, m, 1);
-    return { key: `${y}-${pad(m + 1)}`, date: d, label: MONTHS_SHORT[m], value: avg(vals), count: vals.length, isToday: y === t.getFullYear() && m === t.getMonth(), future: d > t };
+    return { key: `${y}-${pad(m + 1)}`, date: d, label: MONTHS_SHORT[m], value: avg(vals), median: median(vals), count: vals.length, isToday: y === t.getFullYear() && m === t.getMonth(), future: d > t };
   });
 }
 
@@ -316,10 +318,15 @@ function renderStats() {
   const a = avg(cur.map(x => x.v)), pa = avg(prev.map(x => x.v));
   $('avgV').textContent = one(a);
   const prevName = { week: 'last week', month: 'last month', year: 'last year' }[period];
-  if (a != null && pa != null) {
-    const diff = Math.round((a - pa) * 10) / 10;
-    $('avgD').textContent = diff === 0 ? 'same as before' : `${diff > 0 ? '+' : '−'}${one(Math.abs(diff))} vs ${prevName}`;
-  } else $('avgD').textContent = '';
+  const versus = (now, before) => {
+    if (now == null || before == null) return '';
+    const diff = Math.round((now - before) * 10) / 10;
+    return diff === 0 ? 'same as before' : `${diff > 0 ? '+' : '−'}${one(Math.abs(diff))} vs ${prevName}`;
+  };
+  $('avgD').textContent = versus(a, pa);
+  const med = median(cur.map(x => x.v));
+  $('medV').textContent = one(med);
+  $('medD').textContent = versus(med, median(prev.map(x => x.v)));
 
   const slots = slotsFor(period, offset);
   const possible = period === 'year'
@@ -413,7 +420,7 @@ function drawChart(slots, average) {
     tip.appendChild(el('div', '', head.charAt(0).toUpperCase() + head.slice(1)));
     const v = el('b');
     if (s.value == null) v.textContent = s.future ? 'Still ahead' : 'No rating';
-    else if (period === 'year') v.textContent = `Average ${one(s.value)} · ${s.count} ${plural(s.count, 'day', 'days')}`;
+    else if (period === 'year') v.textContent = `Average ${one(s.value)} · median ${one(s.median)} · ${s.count} ${plural(s.count, 'day', 'days')}`;
     else v.textContent = `${s.value} · ${LABELS[s.value]}`;
     tip.appendChild(v);
     if (s.note) tip.appendChild(el('div', 'n', s.note));
@@ -430,7 +437,7 @@ function drawChart(slots, average) {
   svg.dataset.bound || document.addEventListener('pointerdown', e => { if (!svg.contains(e.target)) clear(); });
   svg.dataset.bound = 1;
 }
-addEventListener('resize', () => { if (!$('tab-stats').classList.contains('hide')) renderStats(); });
+addEventListener('resize', () => { if (!$('tab-stats').classList.contains('hide')) renderStats(); if (!$('tab-cycles').classList.contains('hide')) renderCycles(); });
 
 // ---------- list of entries ----------
 function renderEntries(slots) {
@@ -444,7 +451,7 @@ function renderEntries(slots) {
       const r = el('div', 'row');
       const g = el('div', 'grow'); const m = fmt(s.date, { month: 'long' });
       g.appendChild(el('div', '', m.charAt(0).toUpperCase() + m.slice(1)));
-      g.appendChild(el('div', 'sub', `${s.count} ${plural(s.count, 'day', 'days')}`));
+      g.appendChild(el('div', 'sub', `Median ${one(s.median)} · ${s.count} ${plural(s.count, 'day', 'days')}`));
       r.appendChild(g); r.appendChild(el('div', 'badge', one(s.value)));
       box.appendChild(r);
     });
@@ -463,6 +470,132 @@ function renderEntries(slots) {
     box.appendChild(r);
   });
 }
+
+// ================= Cycles =================
+// The analysis (cycles.js) always looks at the last 12 months; the 3 / 6 / 12 month switch only zooms the chart and the list.
+let cycleDays = 90;
+document.querySelectorAll('#cycleSeg button').forEach(b => b.onclick = () => {
+  cycleDays = Number(b.dataset.d);
+  document.querySelectorAll('#cycleSeg button').forEach(x => x.classList.toggle('on', x === b));
+  renderCycles();
+});
+const PHASE = { up: ['▲', 'Up'], down: ['▼', 'Down'], steady: ['–', 'Steady'] };
+const WD_LONG = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'];
+const daysText = n => `${n} ${plural(n, 'day', 'days')}`;
+
+function renderCycles() {
+  if (!user || $('tab-cycles').classList.contains('hide')) return;
+  const res = analyse([...entries].map(([k, e]) => [k, e.score]), iso(today()));
+  $('cyclesEmpty').classList.toggle('hide', !!res);
+  $('cyclesBody').classList.toggle('hide', !res);
+  if (!res) {
+    $('cyclesEmpty').textContent = `Cycles appear once you have about ${MIN_RATINGS} rated days close together. Keep rating your days.`;
+    return;
+  }
+
+  $('nowV').textContent = res.now ? PHASE[res.now.type][1] : '–';
+  $('nowD').textContent = !res.now ? 'rate a few days' : res.now.type === 'steady' ? 'near your usual' : `day ${res.now.days}`;
+  $('levelV').textContent = one(res.level);
+  $('lenV').textContent = res.length ? `~${res.length}` : '–';
+  $('lenD').textContent = res.length ? 'days' : 'none found';
+  $('lenNote').textContent = res.length
+    ? `Your ups and downs repeat about every ${res.length} days. Based on the last 12 months.`
+    : 'No regular cycle in the last 12 months. It needs at least 60 rated days and a pattern that clearly repeats; many people have none.';
+
+  const from = iso(addDays(today(), 1 - cycleDays));
+  drawCycles(res.days.filter(d => d.date >= from), res);
+
+  const box = $('phases'); box.innerHTML = '';
+  const list = res.phases.filter(p => p.to >= from).reverse();
+  if (!list.length) box.appendChild(el('div', 'empty', 'No longer ups or downs in this period'));
+  const short = d => fmt(fromIso(d), { day: 'numeric', month: 'short' });
+  list.forEach(p => {
+    const r = el('div', 'row'), g = el('div', 'grow');
+    g.appendChild(el('div', '', PHASE[p.type].join(' ')));
+    g.appendChild(el('div', 'sub', `${short(p.from)} – ${p.to === iso(today()) ? 'now' : short(p.to)} · ${daysText(p.days)}`));
+    r.appendChild(g); r.appendChild(el('div', 'badge', one(p.avg)));
+    box.appendChild(r);
+  });
+
+  $('wdSect').classList.toggle('hide', !res.weekdays);
+  $('wdBox').classList.toggle('hide', !res.weekdays);
+  if (res.weekdays) drawWeekdays(res.weekdays);
+}
+
+function drawWeekdays(avgs) {
+  const hi = avgs.indexOf(Math.max(...avgs)), lo = avgs.indexOf(Math.min(...avgs));
+  $('wdText').textContent = avgs[hi] - avgs[lo] < .5 ? 'All days of the week are about the same for you.' : `Best on ${WD_LONG[hi]}, lowest on ${WD_LONG[lo]}.`;
+  const box = $('wdBars'); box.innerHTML = '';
+  avgs.forEach((v, i) => {
+    const c = el('div', 'wd'), track = el('div', 'wd-track'), bar = el('i');
+    bar.style.height = Math.max(3, v * 10) + '%';
+    track.appendChild(bar);
+    c.append(el('b', '', one(v)), track, el('span', '', WD[i]));
+    box.appendChild(c);
+  });
+}
+
+// the smoothed line with the usual level; tinted bands mark the ups (accent) and downs (gray)
+function drawCycles(days, res) {
+  const svg = $('cycleChart'), tip = $('cycleTip');
+  svg.innerHTML = ''; tip.classList.add('hide');
+  const W = svg.clientWidth || 320, H = 220, L = 22, R = 6, T = 10, B = 24;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const n = days.length, pw = W - L - R, ph = H - T - B;
+  const x = i => L + (n > 1 ? i / (n - 1) : .5) * pw, y = v => T + ph - (v / 10) * ph;
+  const at = new Map(days.map((d, i) => [d.date, i]));
+
+  res.phases.forEach(p => {
+    if (p.to < days[0].date) return;
+    const a = x(at.has(p.from) ? at.get(p.from) : 0), b = x(at.get(p.to));
+    svgEl('rect', { x: a, y: T, width: Math.max(2, b - a), height: ph, fill: p.type === 'up' ? 'var(--accent-soft)' : 'var(--fill)' }, svg);
+  });
+  [0, 5, 10].forEach(v => {
+    svgEl('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: 'var(--grid)', 'stroke-width': 1 }, svg);
+    svgEl('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }, svg).textContent = v;
+  });
+  // month names under the first day of each month, as many as fit
+  let lastX = -99;
+  days.forEach((d, i) => {
+    if (!d.date.endsWith('-01') || x(i) - lastX < 28 || x(i) > W - R - 12) return;
+    lastX = x(i);
+    svgEl('text', { x: x(i), y: H - 6, 'text-anchor': 'middle' }, svg).textContent = fmt(fromIso(d.date), { month: 'short' });
+  });
+  svgEl('line', { x1: L, x2: W - R, y1: y(res.level), y2: y(res.level), stroke: 'var(--text2)', 'stroke-width': 1, 'stroke-dasharray': '3 3' }, svg);
+
+  let path = '', pen = false;
+  days.forEach((d, i) => {
+    if (d.smooth == null) { pen = false; return; }
+    path += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(d.smooth).toFixed(1)}`; pen = true;
+  });
+  svgEl('path', { d: path, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+
+  const cross = svgEl('line', { y1: T, y2: T + ph, stroke: 'var(--text3)', 'stroke-width': 1, visibility: 'hidden' }, svg);
+  const dot = svgEl('circle', { r: 4, fill: 'var(--accent)', stroke: 'var(--card)', 'stroke-width': 2, visibility: 'hidden' }, svg);
+  const hit = svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: 'transparent' }, svg);
+  const pick = ev => {
+    const r = svg.getBoundingClientRect(), k = r.width / W;
+    const i = Math.max(0, Math.min(n - 1, Math.round(((ev.clientX - r.left) / k - L) / pw * (n - 1))));
+    const d = days[i];
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
+    dot.setAttribute('visibility', d.smooth == null ? 'hidden' : 'visible');
+    if (d.smooth != null) { dot.setAttribute('cx', x(i)); dot.setAttribute('cy', y(d.smooth)); }
+    tip.innerHTML = '';
+    tip.appendChild(el('div', '', fmt(fromIso(d.date), { weekday: 'short', day: 'numeric', month: 'long' })));
+    tip.appendChild(el('b', '', d.smooth == null ? 'Too few ratings' : `7-day average ${one(d.smooth)}`));
+    tip.appendChild(el('div', 'n', d.value == null ? 'No rating that day' : `Rated ${d.value}`));
+    tip.classList.remove('hide');
+    const box = svg.parentNode.getBoundingClientRect(), half = tip.offsetWidth / 2;
+    tip.style.left = Math.max(half + 4, Math.min(box.width - half - 4, x(i) * k + r.left - box.left)) + 'px';
+  };
+  const clear = () => { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.classList.add('hide'); };
+  hit.addEventListener('pointerdown', pick);
+  hit.addEventListener('pointermove', pick);
+  hit.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') clear(); });
+  clearCycleTip = clear;
+}
+let clearCycleTip = () => {};
+document.addEventListener('pointerdown', e => { if (!$('cycleChart').contains(e.target)) clearCycleTip(); });
 
 // ================= Settings =================
 function renderAccount() {
@@ -549,7 +682,7 @@ $('remHour').onchange = async () => {
 // ================= Date rollover and offline =================
 // if the app stays open past midnight, "Today" moves forward on its own
 let lastDay = iso(today());
-setInterval(() => { const t = iso(today()); if (t !== lastDay) { if (rateDate === lastDay) rateDate = t; lastDay = t; renderToday(); renderStats(); } }, 60000);
+setInterval(() => { const t = iso(today()); if (t !== lastDay) { if (rateDate === lastDay) rateDate = t; lastDay = t; renderToday(); renderStats(); renderCycles(); } }, 60000);
 
 // Service worker with automatic updates: check for a new version on launch and whenever the app
 // returns to the foreground (iOS resumes installed apps without reloading them). When a new

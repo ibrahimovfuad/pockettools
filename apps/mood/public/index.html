@@ -102,6 +102,8 @@ select{border:0;background:none;color:var(--text2);font-size:17px;text-align:rig
 .pnav button{width:40px;height:36px;border-radius:10px;color:var(--accent);font-size:24px;line-height:1}
 .pnav button:disabled{color:var(--text3)}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.tiles.two{grid-template-columns:repeat(2,1fr)}
+#nowV{font-size:22px;line-height:35px}
 .tile{background:var(--card);border-radius:14px;padding:12px 12px 11px}
 .tile span{display:block;font-size:13px;color:var(--text2)}
 .tile b{display:block;font-size:26px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
@@ -113,6 +115,18 @@ select{border:0;background:none;color:var(--text2);font-size:17px;text-align:rig
 .tip{position:absolute;top:8px;left:0;transform:translateX(-50%);background:var(--card);color:var(--text);border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.35;box-shadow:0 4px 18px rgba(0,0,0,.16),0 0 0 .5px var(--sep);pointer-events:none;max-width:220px;z-index:2}
 .tip b{font-weight:600}
 .tip .n{color:var(--text2);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--text2);padding:8px 4px 2px}
+.key span{display:flex;align-items:center;gap:6px}
+.key i{width:14px;height:10px;border-radius:3px}
+.key .k-line{height:0;border-radius:0;border-top:2px solid var(--accent)}
+.key .k-level{height:0;border-radius:0;border-top:1px dashed var(--text2)}
+.key .k-up{background:var(--accent-soft)}
+.key .k-down{background:var(--fill)}
+.wds{display:flex;gap:6px;margin-top:14px}
+.wd{flex:1;text-align:center;font-size:12px;color:var(--text2);font-variant-numeric:tabular-nums}
+.wd b{display:block;color:var(--text);font-weight:600}
+.wd-track{height:72px;display:flex;align-items:flex-end;justify-content:center;margin:4px 0}
+.wd-track i{width:20px;background:var(--accent);border-radius:4px 4px 0 0}
 .empty{color:var(--text2);text-align:center;padding:20px 16px;font-size:15px}
 
 /* ---------- sign-in ---------- */
@@ -255,7 +269,8 @@ html{touch-action:pan-x pan-y}
     <header class="lt"><h1>Statistics</h1></header>
     <div class="seg" id="periodSeg"><button data-p="week" class="on">Week</button><button data-p="month">Month</button><button data-p="year">Year</button></div>
     <div class="pnav"><button id="prevP" aria-label="Previous">‹</button><span id="periodLabel"></span><button id="nextP" aria-label="Next">›</button></div>
-    <div class="tiles">
+    <div class="tiles two">
+      <div class="tile"><span>Median</span><b id="medV">–</b><small id="medD"></small></div>
       <div class="tile"><span>Average</span><b id="avgV">–</b><small id="avgD"></small></div>
       <div class="tile"><span>Rated</span><b id="cntV">–</b><small id="cntD"></small></div>
       <div class="tile"><span id="bestT">Best</span><b id="bestV">–</b><small id="bestD"></small></div>
@@ -263,6 +278,30 @@ html{touch-action:pan-x pan-y}
     <div class="card chart"><svg id="chart" role="img" aria-label="Ratings chart"></svg><div class="tip hide" id="tip"></div></div>
     <div class="sect" id="entriesTitle">Entries</div>
     <div class="list" id="entries"></div>
+  </section>
+
+  <!-- Cycles -->
+  <section class="wrap tab hide" id="tab-cycles">
+    <header class="lt"><h1>Cycles</h1><p>How your mood rises and falls</p></header>
+    <div class="card empty hide" id="cyclesEmpty"></div>
+    <div id="cyclesBody">
+      <div class="tiles">
+        <div class="tile"><span>Now</span><b id="nowV">–</b><small id="nowD"></small></div>
+        <div class="tile"><span>Usual level</span><b id="levelV">–</b><small>12 months</small></div>
+        <div class="tile"><span>Cycle length</span><b id="lenV">–</b><small id="lenD"></small></div>
+      </div>
+      <div class="foot" id="lenNote"></div>
+      <div class="sect">Ups and downs</div>
+      <div class="seg" id="cycleSeg"><button data-d="90" class="on">3 months</button><button data-d="182">6 months</button><button data-d="365">Year</button></div>
+      <div class="card chart">
+        <svg id="cycleChart" role="img" aria-label="Seven-day average of your ratings with ups and downs marked; the same periods are listed below"></svg><div class="tip hide" id="cycleTip"></div>
+        <div class="key"><span><i class="k-line"></i>7-day average</span><span><i class="k-level"></i>Usual level</span><span><i class="k-up"></i>Up</span><span><i class="k-down"></i>Down</span></div>
+      </div>
+      <div class="list" id="phases" style="margin-top:12px"></div>
+      <div class="foot">An up or a down is at least 5 days in a row clearly above or below your usual level. It describes your ratings and is not a medical assessment.</div>
+      <div class="sect" id="wdSect">Days of the week, 12 months</div>
+      <div class="card" id="wdBox"><div id="wdText"></div><div class="wds" id="wdBars"></div></div>
+    </div>
   </section>
 
   <!-- Settings -->
@@ -300,6 +339,10 @@ html{touch-action:pan-x pan-y}
     <button data-tab="stats">
       <svg viewBox="0 0 28 28" fill="currentColor"><rect x="4" y="14" width="4.5" height="10" rx="1.5"/><rect x="11.75" y="6" width="4.5" height="18" rx="1.5"/><rect x="19.5" y="10" width="4.5" height="14" rx="1.5"/></svg>
       Statistics
+    </button>
+    <button data-tab="cycles">
+      <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 14c2.6-9 7.9-9 10.5 0s7.9 9 10.5 0"/></svg>
+      Cycles
     </button>
     <button data-tab="settings">
       <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 8h18M5 14h18M5 20h18"/><circle cx="10" cy="8" r="2.3" fill="var(--bg)"/><circle cx="18" cy="14" r="2.3" fill="var(--bg)"/><circle cx="12" cy="20" r="2.3" fill="var(--bg)"/></svg>

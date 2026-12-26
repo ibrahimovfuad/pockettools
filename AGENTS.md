@@ -62,7 +62,7 @@ Netlify never builds from Git (`ignore = "exit 0"` in every `netlify.toml`). `.g
 - The release jobs that use secrets run in the GitHub Environment `production`; each of them asks the required reviewer for approval. Tag runs are refused unless the tagged commit is on `main`.
 - `.github/workflows/monitor.yml` checks every morning that all sites answer and run the latest release, and opens an issue if not.
 
-Tools: `npm run release` (tag from the command line), `npm run new-app` (new app from `apps/_template`, registered everywhere), `npm run sync-shared`, `npm run check`, `npm run test:smoke`, `npm run test:rules`, `npm run test:account`. Dependabot opens monthly update PRs; an app dependency update needs a rebuild and a CACHE bump before CI passes.
+Tools: `npm run release` (tag from the command line), `npm run new-app` (new app from `apps/_template`, registered everywhere), `npm run sync-shared`, `npm run check`, `npm run test:smoke`, `npm run test:rules`, `npm run test:account`, `npm run test:mood`. Dependabot opens monthly update PRs; an app dependency update needs a rebuild and a CACHE bump before CI passes.
 
 ## Security
 

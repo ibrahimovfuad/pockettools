@@ -5,7 +5,8 @@ Rate your day from 0 to 10, add an optional note, and see how your mood changes 
 ## Features
 
 - **Today screen** — one big score, a 0–10 scale and a short label; edit or delete a rating; rate *yesterday* if you remember after midnight.
-- **Statistics** — week / month / year views with averages, comparison with the previous period, best day and an interactive chart.
+- **Statistics** — week / month / year views with the median and the average, comparison with the previous period, best day and an interactive chart.
+- **Cycles** — a 7-day average over 3, 6 or 12 months with longer ups and downs marked, your usual level, the length of a cycle if one really repeats, and averages by day of the week. Computed on the device from your ratings (`src/cycles.js`); nothing extra is stored. It is not a medical assessment.
 - **Daily reminder** via Web Push at the hour you choose — skipped if the day is already rated.
 - **Offline-first** — ratings are saved on the device and synced to Firebase later.
 - Google sign-in, dark mode, installable PWA.
@@ -18,6 +19,7 @@ Vanilla JS bundled with esbuild · Firebase Auth + Firestore · Netlify Function
 ```
 public/              the site (public/app.js is the built bundle)
 src/main.js          app source → npm run build
+src/cycles.js        median and cycle analysis (tests: npm run test:mood in the repository root)
 netlify/functions/   reminder API + hourly sender
 netlify/lib/         shared push helpers
 ```
