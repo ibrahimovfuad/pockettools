@@ -2,6 +2,12 @@
 
 All notable changes to Pocket Tools are listed here, newest first.
 
+## 2026-12-26
+
+- Mood: Statistics now shows the median next to the average for the week, month and year, and for each month in the year view.
+- Mood: new Cycles screen: your 7-day average with longer ups and downs marked, your usual level, how long a repeating cycle lasts (only when the ratings clearly show one) and your average for each day of the week. Everything is calculated on your device; nothing new is stored.
+- Repository: new `npm run test:mood`, also run by CI.
+
 ## 2026-11-21
 
 Security hardening after an audit.

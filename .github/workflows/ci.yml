@@ -110,6 +110,7 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund
       - run: npm run test:account
+      - run: npm run test:mood
       - name: Push helpers (need the Mood function dependencies)
         run: |
           (cd apps/mood && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
